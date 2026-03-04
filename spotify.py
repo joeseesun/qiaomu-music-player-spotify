@@ -324,10 +324,22 @@ def set_repeat(state="off", device_id=None):
     return {"status": f"repeat_{state}"}
 
 
-def artist_top_tracks(artist_id):
-    result = api_request("GET", f"/artists/{artist_id}/top-tracks", params={"market": "US"})
+def artist_top_tracks(artist_id, limit=10):
+    # /artists/{id}/top-tracks requires Extended Quota Mode (restricted since 2024).
+    # Workaround: get artist name, then search tracks filtered by artist, sort by popularity.
+    artist = api_request("GET", f"/artists/{artist_id}")
+    artist_name = artist.get("name", "")
+    result = api_request("GET", "/search", params={
+        "q": f"artist:{artist_name}",
+        "type": "track",
+        "limit": 10,
+    })
+    items = result.get("tracks", {}).get("items", [])
+    # Keep only tracks where this artist is listed, sort by popularity desc
+    items = [t for t in items if any(a["id"] == artist_id for a in t.get("artists", []))]
+    items.sort(key=lambda t: t.get("popularity", 0), reverse=True)
     tracks = []
-    for i, t in enumerate(result.get("tracks", []), 1):
+    for i, t in enumerate(items[:limit], 1):
         tracks.append({
             "index": i,
             "name": t["name"],
