@@ -42,7 +42,7 @@ triggers:
 
 ### 运行方式
 ```bash
-/Users/joe/.claude/skills/qiao-epub-bot/venv/bin/python3 ~/.claude/skills/qiaomu-music-player-spotify/spotify.py <command> [args...]
+~/.claude/skills/qiaomu-music-player-spotify/spotify.py <command> [args...]
 ```
 
 ### 命令列表

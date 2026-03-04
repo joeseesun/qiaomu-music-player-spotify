@@ -108,6 +108,42 @@ def api_request(method, endpoint, body=None, params=None, retry=True):
 
 # === Core Functions ===
 
+def _extract_artists(item):
+    return ", ".join(a["name"] for a in item.get("artists", []))
+
+
+def _format_duration(ms):
+    mins, secs = divmod(ms // 1000, 60)
+    return f"{mins}:{secs:02d}"
+
+
+def _extract_item(search_type, item, index):
+    """Data-driven field extraction — no branches per type."""
+    base = {"index": index, "name": item["name"], "id": item["id"], "uri": item["uri"]}
+    extra = {
+        "track": lambda: {
+            "artists": _extract_artists(item),
+            "duration": _format_duration(item.get("duration_ms", 0)),
+            "album": item.get("album", {}).get("name", ""),
+        },
+        "artist": lambda: {
+            "genres": ", ".join(item.get("genres", [])),
+            "followers": item.get("followers", {}).get("total", 0),
+        },
+        "album": lambda: {
+            "artists": _extract_artists(item),
+            "release_date": item.get("release_date", ""),
+            "total_tracks": item.get("total_tracks", 0),
+        },
+        "playlist": lambda: {
+            "owner": item.get("owner", {}).get("display_name", ""),
+            "tracks_total": item.get("tracks", {}).get("total", 0),
+        },
+    }
+    base.update(extra.get(search_type, lambda: {})())
+    return base
+
+
 def search(query, search_type="track", limit=10):
     result = api_request("GET", "/search", params={
         "q": query,
@@ -117,52 +153,7 @@ def search(query, search_type="track", limit=10):
     })
     items_key = f"{search_type}s"
     items = result.get(items_key, {}).get("items", [])
-
-    output = []
-    for i, item in enumerate(items, 1):
-        if search_type == "track":
-            artists = ", ".join(a["name"] for a in item.get("artists", []))
-            duration_ms = item.get("duration_ms", 0)
-            mins, secs = divmod(duration_ms // 1000, 60)
-            output.append({
-                "index": i,
-                "name": item["name"],
-                "artists": artists,
-                "id": item["id"],
-                "uri": item["uri"],
-                "duration": f"{mins}:{secs:02d}",
-                "album": item.get("album", {}).get("name", ""),
-            })
-        elif search_type == "artist":
-            output.append({
-                "index": i,
-                "name": item["name"],
-                "id": item["id"],
-                "uri": item["uri"],
-                "genres": ", ".join(item.get("genres", [])),
-                "followers": item.get("followers", {}).get("total", 0),
-            })
-        elif search_type == "album":
-            artists = ", ".join(a["name"] for a in item.get("artists", []))
-            output.append({
-                "index": i,
-                "name": item["name"],
-                "artists": artists,
-                "id": item["id"],
-                "uri": item["uri"],
-                "release_date": item.get("release_date", ""),
-                "total_tracks": item.get("total_tracks", 0),
-            })
-        elif search_type == "playlist":
-            output.append({
-                "index": i,
-                "name": item["name"],
-                "id": item["id"],
-                "uri": item["uri"],
-                "owner": item.get("owner", {}).get("display_name", ""),
-                "tracks_total": item.get("tracks", {}).get("total", 0),
-            })
-    return output
+    return [_extract_item(search_type, item, i) for i, item in enumerate(items, 1)]
 
 
 def play(uri=None, context_uri=None, uris=None, device_id=None):
@@ -333,6 +324,57 @@ def set_repeat(state="off", device_id=None):
     return {"status": f"repeat_{state}"}
 
 
+def artist_top_tracks(artist_id):
+    result = api_request("GET", f"/artists/{artist_id}/top-tracks", params={"market": "US"})
+    tracks = []
+    for i, t in enumerate(result.get("tracks", []), 1):
+        tracks.append({
+            "index": i,
+            "name": t["name"],
+            "artists": _extract_artists(t),
+            "id": t["id"],
+            "uri": t["uri"],
+            "duration": _format_duration(t.get("duration_ms", 0)),
+            "album": t.get("album", {}).get("name", ""),
+            "popularity": t.get("popularity", 0),
+        })
+    return tracks
+
+
+def artist_albums(artist_id, include_groups="album", limit=20):
+    result = api_request("GET", f"/artists/{artist_id}/albums", params={
+        "include_groups": include_groups,
+        "market": "US",
+        "limit": limit,
+    })
+    albums = []
+    for i, a in enumerate(result.get("items", []), 1):
+        albums.append({
+            "index": i,
+            "name": a["name"],
+            "id": a["id"],
+            "uri": a["uri"],
+            "release_date": a.get("release_date", ""),
+            "total_tracks": a.get("total_tracks", 0),
+        })
+    return albums
+
+
+def album_tracks(album_id):
+    result = api_request("GET", f"/albums/{album_id}/tracks", params={"market": "US", "limit": 50})
+    tracks = []
+    for i, t in enumerate(result.get("items", []), 1):
+        tracks.append({
+            "index": i,
+            "name": t["name"],
+            "artists": _extract_artists(t),
+            "id": t["id"],
+            "uri": t["uri"],
+            "duration": _format_duration(t.get("duration_ms", 0)),
+        })
+    return tracks
+
+
 # === CLI ===
 
 def print_json(data):
@@ -359,6 +401,12 @@ def main():
         print("  batch-play <uri1> <uri2> ...   - Play first, queue rest")
         print("  shuffle <on|off>               - Toggle shuffle")
         print("  repeat <track|context|off>     - Set repeat mode")
+        print("  artist-top <artist_id>         - Artist top tracks")
+        print("  artist-albums <artist_id> [type] [limit] - Artist albums (type: album/single/compilation)")
+        print("  album-tracks <album_id>        - List album tracks")
+        print("  artist-top <artist_id>         - Artist top tracks")
+        print("  artist-albums <artist_id> [type] [limit] - Artist albums (type: album/single/compilation)")
+        print("  album-tracks <album_id>        - List album tracks")
         sys.exit(0)
 
     cmd = sys.argv[1]
@@ -435,6 +483,20 @@ def main():
     elif cmd == "repeat":
         state = sys.argv[2] if len(sys.argv) > 2 else "off"
         print_json(set_repeat(state))
+
+    elif cmd == "artist-top":
+        aid = sys.argv[2]
+        print_json(artist_top_tracks(aid))
+
+    elif cmd == "artist-albums":
+        aid = sys.argv[2]
+        groups = sys.argv[3] if len(sys.argv) > 3 else "album"
+        limit = int(sys.argv[4]) if len(sys.argv) > 4 else 20
+        print_json(artist_albums(aid, groups, limit))
+
+    elif cmd == "album-tracks":
+        alid = sys.argv[2]
+        print_json(album_tracks(alid))
 
     else:
         print(f"Unknown command: {cmd}", file=sys.stderr)
