@@ -416,9 +416,6 @@ def main():
         print("  artist-top <artist_id>         - Artist top tracks")
         print("  artist-albums <artist_id> [type] [limit] - Artist albums (type: album/single/compilation)")
         print("  album-tracks <album_id>        - List album tracks")
-        print("  artist-top <artist_id>         - Artist top tracks")
-        print("  artist-albums <artist_id> [type] [limit] - Artist albums (type: album/single/compilation)")
-        print("  album-tracks <album_id>        - List album tracks")
         sys.exit(0)
 
     cmd = sys.argv[1]
